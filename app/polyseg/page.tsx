@@ -1,34 +1,12 @@
 "use client"
 
-import { useEffect, useRef } from "react"
-import createImageIdsAndCacheMetaData from "../../lib/createImageIdsAndCacheMetaData"
-import {
-  RenderingEngine,
-  Enums,
-  CONSTANTS,
-  type Types,
-  volumeLoader,
-  setVolumesForViewports,
-  utilities,
-} from "@cornerstonejs/core"
-import { init as csRenderInit } from "@cornerstonejs/core"
-import {
-  init as csToolsInit,
-  addTool,
-  BrushTool,
-  ToolGroupManager,
-  segmentation,
-  Enums as csToolsEnums,
-} from "@cornerstonejs/tools"
-import { init as dicomImageLoaderInit } from "@cornerstonejs/dicom-image-loader"
-
-const { ViewportType } = Enums
-const { MouseBindings } = csToolsEnums
+import { useEffect, useRef, useCallback, useState } from "react"
+import type { Types } from "@cornerstonejs/core"
 
 const toolGroupId = "ToolGroup_MPR"
 const toolGroupId2 = "ToolGroup_3D"
-let toolGroup1, toolGroup2
-let renderingEngine
+let toolGroup1: any, toolGroup2: any
+let renderingEngine: any
 // Create the viewports
 const viewportId1 = "CT_AXIAL"
 const viewportId2 = "CT_SAGITTAL"
@@ -42,6 +20,19 @@ function App() {
   const elementRef2 = useRef<HTMLDivElement>(null)
   const elementRef3 = useRef<HTMLDivElement>(null)
   const running = useRef(false)
+  const [isReady, setIsReady] = useState(false)
+
+  const handleConvertTo3D = useCallback(async () => {
+    const cornerstoneTools = await import("@cornerstonejs/tools")
+    const { segmentation, Enums: csToolsEnums } = cornerstoneTools
+    
+    segmentation.addSegmentationRepresentations(viewportId3, [
+      {
+        segmentationId,
+        type: csToolsEnums.SegmentationRepresentations.Surface,
+      },
+    ])
+  }, [])
 
   useEffect(() => {
     const setup = async () => {
@@ -49,6 +40,43 @@ function App() {
         return
       }
       running.current = true
+
+      // Dynamically import all Cornerstone modules to avoid SSR issues
+      const [
+        cornerstoneCore,
+        cornerstoneTools,
+        dicomImageLoader,
+        { default: createImageIdsAndCacheMetaData },
+      ] = await Promise.all([
+        import("@cornerstonejs/core"),
+        import("@cornerstonejs/tools"),
+        import("@cornerstonejs/dicom-image-loader"),
+        import("../../lib/createImageIdsAndCacheMetaData"),
+      ])
+
+      const {
+        RenderingEngine,
+        Enums,
+        CONSTANTS,
+        volumeLoader,
+        setVolumesForViewports,
+        utilities,
+        init: csRenderInit,
+      } = cornerstoneCore
+
+      const {
+        init: csToolsInit,
+        addTool,
+        BrushTool,
+        ToolGroupManager,
+        segmentation,
+        Enums: csToolsEnums,
+      } = cornerstoneTools
+
+      const { init: dicomImageLoaderInit } = dicomImageLoader
+
+      const { ViewportType } = Enums
+      const { MouseBindings } = csToolsEnums
 
       await csRenderInit()
       await csToolsInit()
@@ -182,6 +210,7 @@ function App() {
 
       // Render the image
       renderingEngine.render()
+      setIsReady(true)
     }
 
     setup()
@@ -192,15 +221,8 @@ function App() {
   return (
     <div>
       <button
-        onClick={() => {
-          // add the 3d representation to the 3d toolgroup
-          segmentation.addSegmentationRepresentations(viewportId3, [
-            {
-              segmentationId,
-              type: csToolsEnums.SegmentationRepresentations.Surface,
-            },
-          ])
-        }}
+        onClick={handleConvertTo3D}
+        disabled={!isReady}
       >
         Convert to 3D
       </button>
