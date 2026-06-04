@@ -1,5 +1,17 @@
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+    serverExternalPackages: ["lightningcss"],
+    turbopack: {
+        resolveAlias: {
+            fs: { browser:"./empty.ts" },
+        },
+        rules: {
+            "*.wasm": {
+                type: "asset",   
+            },
+        },
+    },
   webpack: (config) => {
     // resolve fs for one of the dependencies
     config.resolve.fallback = {
