@@ -3,11 +3,10 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "next dev --webpack",
-    "build": "next build --webpack",
+    "dev": "next dev",
+    "build": "next build",
     "start": "next start",
-    "lint": "next lint",
-    "postinstall": "patch-package"
+    "lint": "eslint"
   },
   "dependencies": {
     "@cornerstonejs/calculate-suv": "^1.1.0",
@@ -29,9 +28,7 @@
     "@types/react-dom": "^19.2.3",
     "eslint": "^9.39.4",
     "eslint-config-next": "^16.2.7",
-    "patch-package": "^8.0.1",
     "postcss": "^8.5.15",
-    "postinstall-postinstall": "^2.1.0",
     "tailwindcss": "^4.3.0",
     "typescript": "^6.0.3"
   }
