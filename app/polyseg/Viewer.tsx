@@ -1,237 +1,228 @@
 "use client"
 
-import { useEffect, useRef } from "react"
-import createImageIdsAndCacheMetaData from "../../lib/createImageIdsAndCacheMetaData"
+import { useEffect, useRef, useState } from "react"
 import {
-  RenderingEngine,
-  Enums,
+  cache,
   CONSTANTS,
-  type Types,
+  displaySetRegistry,
+  Enums,
+  eventTarget,
+  getRenderingEngine,
+  RenderingEngine,
   volumeLoader,
-  setVolumesForViewports,
-  utilities,
+  type PlanarViewport,
 } from "@cornerstonejs/core"
-import { init as csRenderInit } from "@cornerstonejs/core"
 import {
-  init as csToolsInit,
-  addTool,
   BrushTool,
-  ToolGroupManager,
+  Enums as ToolEnums,
   segmentation,
-  Enums as csToolsEnums,
+  StackScrollTool,
+  ToolGroupManager,
+  TrackballRotateTool,
+  unload,
+  ZoomTool,
 } from "@cornerstonejs/tools"
-import { init as dicomImageLoaderInit } from "@cornerstonejs/dicom-image-loader"
+import createImageIdsAndCacheMetaData, {
+  chestCT,
+} from "@/lib/createImageIdsAndCacheMetaData"
+import initCornerstone from "@/lib/initCornerstone"
 
-const { ViewportType } = Enums
-const { MouseBindings } = csToolsEnums
+const { KeyboardBindings, MouseBindings } = ToolEnums
 
-const toolGroupId = "ToolGroup_MPR"
-const toolGroupId2 = "ToolGroup_3D"
-let toolGroup1, toolGroup2
-let renderingEngine
-// Create the viewports
-const viewportId1 = "CT_AXIAL"
-const viewportId2 = "CT_SAGITTAL"
-const viewportId3 = "CT_3D"
-const segmentationId = "Segmentation_1"
-const volumeId = "Volume_1"
+const renderingEngineId = "engine"
+const sliceToolGroupId = "slice-tools"
+const surfaceToolGroupId = "surface-tools"
+const axialId = "ct-axial"
+const sagittalId = "ct-sagittal"
+const surfaceId = "surface"
+const displaySetId = "ct"
+const volumeId = "ct-volume"
+const segmentationId = "painting"
 
-
-function App() {
-  const elementRef1 = useRef<HTMLDivElement>(null)
-  const elementRef2 = useRef<HTMLDivElement>(null)
-  const elementRef3 = useRef<HTMLDivElement>(null)
-  const running = useRef(false)
+export default function Viewer() {
+  const axialRef = useRef<HTMLDivElement>(null)
+  const sagittalRef = useRef<HTMLDivElement>(null)
+  const surfaceRef = useRef<HTMLDivElement>(null)
+  const [ready, setReady] = useState(false)
+  const [error, setError] = useState<string>()
 
   useEffect(() => {
-    const setup = async () => {
-      if (running.current) {
-        return
-      }
-      running.current = true
+    const axial = axialRef.current!
+    const sagittal = sagittalRef.current!
+    const surface = surfaceRef.current!
+    const closed = new AbortController()
+    let renderingEngine: RenderingEngine | undefined
 
-      await csRenderInit()
-      await csToolsInit()
-      dicomImageLoaderInit({ maxWebWorkers: 1 })
-      // Add tools to Cornerstone3D
-      addTool(BrushTool)
-
-      // Define tool groups to add the segmentation display tool to
-      toolGroup1 = ToolGroupManager.createToolGroup(toolGroupId)
-      toolGroup2 = ToolGroupManager.createToolGroup(toolGroupId2)
-
-      // Segmentation Tools
-      toolGroup1.addToolInstance("SphereBrush", BrushTool.toolName, {
-        activeStrategy: "FILL_INSIDE_SPHERE",
-      })
-      toolGroup1.addToolInstance("EraserBrush", BrushTool.toolName, {
-        activeStrategy: "ERASE_INSIDE_SPHERE",
-      })
-
-      toolGroup1.setToolActive("SphereBrush", {
-        bindings: [
-          {
-            mouseButton: MouseBindings.Primary, // Middle Click
-          },
-        ],
-      })
-
-      // Get Cornerstone imageIds for the source data and fetch metadata into RAM
-      const imageIds = await createImageIdsAndCacheMetaData({
-        StudyInstanceUID:
-          "1.3.6.1.4.1.14519.5.2.1.7009.2403.334240657131972136850343327463",
-        SeriesInstanceUID:
-          "1.3.6.1.4.1.14519.5.2.1.7009.2403.226151125820845824875394858561",
-        wadoRsRoot: "https://d14fa38qiwhyfd.cloudfront.net/dicomweb",
-      })
-
-      // Define a volume in memory
+    async function open() {
+      await initCornerstone()
+      const imageIds = await createImageIdsAndCacheMetaData(
+        chestCT,
+        closed.signal
+      )
       const volume = await volumeLoader.createAndCacheVolume(volumeId, {
         imageIds,
       })
 
-      // Instantiate a rendering engine
-      const renderingEngineId = "myRenderingEngine"
+      if (closed.signal.aborted) return
+
       renderingEngine = new RenderingEngine(renderingEngineId)
-
-      const viewportInputArray = [
+      renderingEngine.setViewports([
         {
-          viewportId: viewportId1,
-          type: ViewportType.ORTHOGRAPHIC,
-          element: elementRef1.current,
-          defaultOptions: {
-            orientation: Enums.OrientationAxis.AXIAL,
-          },
+          viewportId: axialId,
+          element: axial,
+          type: Enums.ViewportType.PLANAR,
+          defaultOptions: { orientation: Enums.OrientationAxis.AXIAL },
         },
         {
-          viewportId: viewportId2,
-          type: ViewportType.ORTHOGRAPHIC,
-          element: elementRef2.current,
-          defaultOptions: {
-            orientation: Enums.OrientationAxis.SAGITTAL,
-          },
+          viewportId: sagittalId,
+          element: sagittal,
+          type: Enums.ViewportType.PLANAR,
+          defaultOptions: { orientation: Enums.OrientationAxis.SAGITTAL },
         },
         {
-          viewportId: viewportId3,
-          type: ViewportType.VOLUME_3D,
-          element: elementRef3.current,
-          defaultOptions: {
-            background: CONSTANTS.BACKGROUND_COLORS.slicer3D,
-          },
+          viewportId: surfaceId,
+          element: surface,
+          type: Enums.ViewportType.VOLUME_3D,
+          defaultOptions: { background: CONSTANTS.BACKGROUND_COLORS.slicer3D },
         },
-      ]
+      ])
+      addTools()
 
-      renderingEngine.setViewports(viewportInputArray)
-
-      toolGroup1.addViewport(viewportId1, renderingEngineId)
-      toolGroup1.addViewport(viewportId2, renderingEngineId)
-      toolGroup2.addViewport(viewportId3, renderingEngineId)
-
-      // Set the volume to load
-      await volume.load()
-
-      // Set volumes on the viewports
-      await setVolumesForViewports(
-        renderingEngine,
-        [{ volumeId }],
-        [viewportId1, viewportId2, viewportId3]
-      )
-
-      // set the anatomy at first invisible
-      const volumeActor = renderingEngine
-        .getViewport(viewportId3)
-        .getDefaultActor().actor as Types.VolumeActor
-      utilities.applyPreset(
-        volumeActor,
-        CONSTANTS.VIEWPORT_PRESETS.find((preset) => preset.name === "CT-Bone")
-      )
-      volumeActor.setVisibility(false)
-
-      // Add some segmentations based on the source data volume
-      // Create a segmentation of the same resolution as the source data
-      await volumeLoader.createAndCacheDerivedLabelmapVolume(volumeId, {
+      // An empty labelmap on the grid of the CT. Every viewport that shows the
+      // CT draws it, and the brush paints in it.
+      volumeLoader.createAndCacheDerivedLabelmapVolume(volumeId, {
         volumeId: segmentationId,
       })
-
-      // Add the segmentations to state
-      await segmentation.addSegmentations([
+      segmentation.addSegmentations([
         {
           segmentationId,
           representation: {
-            // The type of segmentation
-            type: csToolsEnums.SegmentationRepresentations.Labelmap,
-            // The actual segmentation data, in the case of labelmap this is a
-            // reference to the source volume of the segmentation.
-            data: {
-              volumeId: segmentationId,
-            },
+            type: ToolEnums.SegmentationRepresentations.Labelmap,
+            data: { volumeId: segmentationId },
           },
         },
       ])
 
-      // Add the segmentation representation to the viewports
-      const segmentationRepresentation = {
-        segmentationId,
-        type: csToolsEnums.SegmentationRepresentations.Labelmap,
-      }
+      volume.load()
+      displaySetRegistry.add(displaySetId, { imageIds, volumeId })
+      await Promise.all(
+        [axialId, sagittalId].map((viewportId) =>
+          renderingEngine!
+            .getViewport<PlanarViewport>(viewportId)
+            .setDisplaySets({ displaySetId })
+        )
+      )
 
-      await segmentation.addLabelmapRepresentationToViewportMap({
-        [viewportId1]: [segmentationRepresentation],
-        [viewportId2]: [segmentationRepresentation],
-      })
-
-      // Render the image
-      renderingEngine.render()
+      if (!closed.signal.aborted) setReady(true)
     }
 
-    setup()
+    open().catch((reason: Error) => {
+      // Leaving the page stops the load, which is no error.
+      if (!closed.signal.aborted) {
+        setError(`Could not show the series: ${reason.message}`)
+      }
+    })
 
-    // Create a stack viewport
-  }, [elementRef1, elementRef2, elementRef3, running])
+    const onImageFailed = () => setError("Some images could not be loaded.")
+    eventTarget.addEventListener(Enums.Events.IMAGE_LOAD_FAILED, onImageFailed)
+
+    const resizeObserver = new ResizeObserver(() => renderingEngine?.resize())
+    resizeObserver.observe(axial)
+
+    return () => {
+      closed.abort()
+      resizeObserver.disconnect()
+      eventTarget.removeEventListener(
+        Enums.Events.IMAGE_LOAD_FAILED,
+        onImageFailed
+      )
+      ToolGroupManager.destroyToolGroup(sliceToolGroupId)
+      ToolGroupManager.destroyToolGroup(surfaceToolGroupId)
+      renderingEngine?.destroy()
+      displaySetRegistry.remove(displaySetId)
+
+      // The CT stays in the cache for the next visit. The painting does not.
+      if (unload({ segmentationId })) {
+        cache.removeVolumeLoadObject(segmentationId)
+      }
+    }
+  }, [])
+
+  function convertTo3D() {
+    const viewport = getRenderingEngine(renderingEngineId)!.getViewport(surfaceId)
+
+    // PolySeg makes the surface, and makes it again after each stroke.
+    segmentation
+      .get(segmentationId)!
+      .display.forViewport(viewport)
+      .setRepresentation("Surface")
+  }
 
   return (
-    <div>
+    <>
+      {error && <p role="alert">{error}</p>}
       <button
-        onClick={() => {
-          // add the 3d representation to the 3d toolgroup
-          segmentation.addSegmentationRepresentations(viewportId3, [
-            {
-              segmentationId,
-              type: csToolsEnums.SegmentationRepresentations.Surface,
-            },
-          ])
-        }}
+        className="self-start rounded border px-3 py-1 disabled:opacity-50"
+        disabled={!ready}
+        onClick={convertTo3D}
       >
         Convert to 3D
       </button>
-      <div className="flex flex-row">
-        <div
-          ref={elementRef1}
-          style={{
-            width: "512px",
-            height: "512px",
-            backgroundColor: "#000",
-          }}
-        ></div>
-        <div
-          ref={elementRef2}
-          style={{
-            width: "512px",
-            height: "512px",
-            backgroundColor: "#000",
-          }}
-        ></div>
-        <div
-          ref={elementRef3}
-          style={{
-            width: "512px",
-            height: "512px",
-            backgroundColor: "#000",
-          }}
-        ></div>
+      <div
+        className="grid gap-1 md:grid-cols-3"
+        // The right mouse button zooms.
+        onContextMenu={(event) => event.preventDefault()}
+      >
+        <div ref={axialRef} className="h-[512px] bg-black" />
+        <div ref={sagittalRef} className="h-[512px] bg-black" />
+        <div ref={surfaceRef} className="h-[512px] bg-black" />
       </div>
-    </div>
+    </>
   )
 }
 
-export default App
+function addTools() {
+  const slices = ToolGroupManager.createToolGroup(sliceToolGroupId)!
+
+  slices.addToolInstance("Paint", BrushTool.toolName, {
+    activeStrategy: "FILL_INSIDE_SPHERE",
+  })
+  slices.addToolInstance("Erase", BrushTool.toolName, {
+    activeStrategy: "ERASE_INSIDE_SPHERE",
+  })
+  slices.addTool(StackScrollTool.toolName)
+  slices.addTool(ZoomTool.toolName)
+
+  slices.setToolActive("Paint", {
+    bindings: [{ mouseButton: MouseBindings.Primary }],
+  })
+  slices.setToolActive("Erase", {
+    bindings: [
+      {
+        mouseButton: MouseBindings.Primary,
+        modifierKey: KeyboardBindings.Shift,
+      },
+    ],
+  })
+  slices.setToolActive(StackScrollTool.toolName, {
+    bindings: [{ mouseButton: MouseBindings.Wheel }],
+  })
+  slices.setToolActive(ZoomTool.toolName, {
+    bindings: [{ mouseButton: MouseBindings.Secondary }],
+  })
+
+  slices.addViewport(axialId, renderingEngineId)
+  slices.addViewport(sagittalId, renderingEngineId)
+
+  const surface = ToolGroupManager.createToolGroup(surfaceToolGroupId)!
+
+  surface.addTool(TrackballRotateTool.toolName)
+  surface.addTool(ZoomTool.toolName)
+  surface.setToolActive(TrackballRotateTool.toolName, {
+    bindings: [{ mouseButton: MouseBindings.Primary }],
+  })
+  surface.setToolActive(ZoomTool.toolName, {
+    bindings: [{ mouseButton: MouseBindings.Secondary }],
+  })
+  surface.addViewport(surfaceId, renderingEngineId)
+}
