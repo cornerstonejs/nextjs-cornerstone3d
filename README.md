@@ -1,24 +1,49 @@
-This is a template for a simple next.js project with typescript, eslint, prettier, utilizing the 
-[Cornerstone3D](https://github.com/cornerstonejs/cornerstone3D-beta) library for rendering.
+# Cornerstone3D with Next.js
 
-## NOTE
-we are using cornerstone3D version 2.0.beta which is not yet released and is still in development.
+A small [Next.js](https://nextjs.org) project (App Router, TypeScript, Tailwind CSS) that shows medical images with
+[Cornerstone3D](https://github.com/cornerstonejs/cornerstone3D).
 
-## Getting Started
+| Package       | Version |
+| ------------- | ------- |
+| Next.js       | 16      |
+| React         | 19      |
+| Cornerstone3D | 2.19    |
 
-```
+## Getting started
+
+You need npm and Node.js 20.19, 22.13, 24 or newer.
+
+```bash
 npm install
-
-npm run dev 
+npm run dev
 ```
 
-there are two routes 
+Open <http://localhost:3000>. There are two pages:
 
-1. / which shows a volume viewport - to make sure the cornerstone3d is working 
-2. /polySeg which shows the contour to labelmap conversion - to make sure the custom wasm , worker and the conversion is working
+1. `/` shows a CT volume in a sagittal viewport.
+2. `/polyseg` shows the CT in an axial and a sagittal viewport. Paint with the left mouse button, then press
+   **Convert to 3D** to turn the labelmap into a surface.
 
+## Scripts
+
+| Command             | What it does                |
+| ------------------- | --------------------------- |
+| `npm run dev`       | Development server          |
+| `npm run build`     | Production build            |
+| `npm start`         | Serves the production build |
+| `npm run lint`      | ESLint                      |
+| `npm run typecheck` | TypeScript                  |
+
+## What is special for Next.js
+
+- **No server rendering for the viewers.** Cornerstone3D uses browser APIs as soon as it is imported. Each `page.tsx`
+  loads its `Viewer.tsx` with `next/dynamic` and `ssr: false`.
+- **Turbopack settings.** Two entries in `next.config.mjs`, one for the image decoders and one for the WebAssembly file
+  of PolySeg. The comments there say why.
 
 ## Lib
-The `lib` folder contains custom loading scripts to read data from the server. These scripts are boilerplate code for reading metadata, adding instances, and other related tasks.
 
-Note that building an entire viewer is often much more complicated. You might want to explore the [OHIF project](https://github.com/OHIF/Viewers/) for a comprehensive solution.
+The `lib` folder reads the metadata of a series from a DICOMweb server and registers it with Cornerstone3D.
+
+Note that building an entire viewer is often much more complicated. You might want to explore the
+[OHIF project](https://github.com/OHIF/Viewers/) for a comprehensive solution.
