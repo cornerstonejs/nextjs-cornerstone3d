@@ -7,7 +7,7 @@ A small [Next.js](https://nextjs.org) project (App Router, TypeScript, Tailwind 
 | ------------- | ------------- |
 | Next.js       | 16            |
 | React         | 19            |
-| Cornerstone3D | 6.0.0-beta.35 |
+| Cornerstone3D | 6.0.0-beta.38 |
 
 ## Getting started
 
@@ -42,7 +42,7 @@ Open <http://localhost:3000>. There are two pages:
 | `app/polyseg/Viewer.tsx`                | Three viewports, a labelmap, a brush and a surface                   |
 | `lib/initCornerstone.ts`                | Sets up Cornerstone3D once, also when React mounts a component twice |
 | `lib/createImageIdsAndCacheMetaData.ts` | Reads the metadata of a series from a DICOMweb server                |
-| `next.config.mjs`                       | The one setting that Turbopack needs for Cornerstone3D               |
+| `next.config.mjs`                       | The optional base path and Tailwind CSS rule for Turbopack           |
 
 ## What is special for Next.js
 
@@ -50,8 +50,7 @@ Open <http://localhost:3000>. There are two pages:
   only. Next.js still imports the package when it renders a page on the server, which Cornerstone3D 6 allows. If you
   render pages at request time and want to keep it out of your server, load the viewer with
   [`next/dynamic` and `ssr: false`](https://nextjs.org/docs/app/guides/lazy-loading#skipping-ssr).
-- **Turbopack needs one setting**, `fs: { browser: false }`. It finds the workers and the WebAssembly files, also those
-  of PolySeg, by itself.
+- **Turbopack** finds the workers and WebAssembly files for the image loader and PolySeg automatically.
 - **Sub path.** To serve the application under `/viewer`, set `BASE_PATH` for the build and for the server:
 
   ```bash
