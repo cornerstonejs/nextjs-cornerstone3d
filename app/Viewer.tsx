@@ -1,95 +1,139 @@
 "use client"
 
-import { useEffect, useRef } from "react"
-import createImageIdsAndCacheMetaData from "../lib/createImageIdsAndCacheMetaData"
+import { useEffect, useRef, useState } from "react"
 import {
-  RenderingEngine,
+  displaySetRegistry,
   Enums,
-  type Types,
-  volumeLoader,
+  eventTarget,
+  RenderingEngine,
+  type PlanarViewport,
 } from "@cornerstonejs/core"
-import { init as csRenderInit } from "@cornerstonejs/core"
-import { init as csToolsInit } from "@cornerstonejs/tools"
-import { init as dicomImageLoaderInit } from "@cornerstonejs/dicom-image-loader"
+import {
+  Enums as ToolEnums,
+  LengthTool,
+  PanTool,
+  StackScrollTool,
+  ToolGroupManager,
+  WindowLevelTool,
+  ZoomTool,
+} from "@cornerstonejs/tools"
+import createImageIdsAndCacheMetaData, {
+  chestCT,
+} from "@/lib/createImageIdsAndCacheMetaData"
+import initCornerstone from "@/lib/initCornerstone"
 
+const { KeyboardBindings, MouseBindings } = ToolEnums
 
-function App() {
+const renderingEngineId = "engine"
+const toolGroupId = "tools"
+const viewportId = "ct-sagittal"
+const displaySetId = "ct"
+
+export default function Viewer() {
   const elementRef = useRef<HTMLDivElement>(null)
-  const running = useRef(false)
+  const [error, setError] = useState<string>()
 
   useEffect(() => {
-    const setup = async () => {
-      if (running.current) {
-        return
-      }
-      running.current = true
+    const element = elementRef.current!
+    const closed = new AbortController()
+    let renderingEngine: RenderingEngine | undefined
 
-      await csRenderInit()
-      await csToolsInit()
-      dicomImageLoaderInit({ maxWebWorkers: 1 })
+    async function open() {
+      await initCornerstone()
+      const imageIds = await createImageIdsAndCacheMetaData(
+        chestCT,
+        closed.signal
+      )
 
-      // Get Cornerstone imageIds and fetch metadata into RAM
-      const imageIds = await createImageIdsAndCacheMetaData({
-        StudyInstanceUID:
-          "1.3.6.1.4.1.14519.5.2.1.7009.2403.334240657131972136850343327463",
-        SeriesInstanceUID:
-          "1.3.6.1.4.1.14519.5.2.1.7009.2403.226151125820845824875394858561",
-        wadoRsRoot: "https://d14fa38qiwhyfd.cloudfront.net/dicomweb",
-      })
+      if (closed.signal.aborted) return
 
-      // Instantiate a rendering engine
-      const renderingEngineId = "myRenderingEngine"
-      const renderingEngine = new RenderingEngine(renderingEngineId)
-      const viewportId = "CT"
-
-      const viewportInput = {
+      renderingEngine = new RenderingEngine(renderingEngineId)
+      renderingEngine.enableElement({
         viewportId,
-        type: Enums.ViewportType.ORTHOGRAPHIC,
-        element: elementRef.current,
-        defaultOptions: {
-          orientation: Enums.OrientationAxis.SAGITTAL,
-        },
-      }
-
-      renderingEngine.enableElement(viewportInput)
-
-      // Get the stack viewport that was created
-      const viewport = renderingEngine.getViewport(
-        viewportId
-      ) as Types.IVolumeViewport
-
-      // Define a volume in memory
-      const volumeId = "streamingImageVolume"
-      const volume = await volumeLoader.createAndCacheVolume(volumeId, {
-        imageIds,
+        element,
+        type: Enums.ViewportType.PLANAR,
       })
+      addTools()
 
-      // Set the volume to load
-      // @ts-ignore
-      volume.load()
-
-      // Set the volume on the viewport and it's default properties
-      viewport.setVolumes([{ volumeId }])
-
-      // Render the image
-      viewport.render()
+      // Register the images once. A viewport shows them by their id, and makes
+      // and loads the volume that the sagittal plane needs.
+      displaySetRegistry.add(displaySetId, { imageIds })
+      await renderingEngine
+        .getViewport<PlanarViewport>(viewportId)
+        .setDisplaySets({
+          displaySetId,
+          options: { orientation: Enums.OrientationAxis.SAGITTAL },
+        })
     }
 
-    setup()
+    open().catch((reason: Error) => {
+      // Leaving the page stops the load, which is no error.
+      if (!closed.signal.aborted) {
+        setError(`Could not show the series: ${reason.message}`)
+      }
+    })
 
-    // Create a stack viewport
-  }, [elementRef, running])
+    const onImageFailed = () => setError("Some images could not be loaded.")
+    eventTarget.addEventListener(Enums.Events.IMAGE_LOAD_FAILED, onImageFailed)
+
+    const resizeObserver = new ResizeObserver(() => renderingEngine?.resize())
+    resizeObserver.observe(element)
+
+    return () => {
+      closed.abort()
+      resizeObserver.disconnect()
+      eventTarget.removeEventListener(
+        Enums.Events.IMAGE_LOAD_FAILED,
+        onImageFailed
+      )
+      ToolGroupManager.destroyToolGroup(toolGroupId)
+      renderingEngine?.destroy()
+      displaySetRegistry.remove(displaySetId)
+    }
+  }, [])
 
   return (
-    <div
-      ref={elementRef}
-      style={{
-        width: "512px",
-        height: "512px",
-        backgroundColor: "#000",
-      }}
-    ></div>
+    <>
+      {error && <p role="alert">{error}</p>}
+      <div
+        ref={elementRef}
+        className="h-[512px] w-full bg-black"
+        // The right mouse button zooms.
+        onContextMenu={(event) => event.preventDefault()}
+      />
+    </>
   )
 }
 
-export default App
+function addTools() {
+  const toolGroup = ToolGroupManager.createToolGroup(toolGroupId)!
+
+  toolGroup.addTool(WindowLevelTool.toolName)
+  toolGroup.addTool(LengthTool.toolName)
+  toolGroup.addTool(PanTool.toolName)
+  toolGroup.addTool(ZoomTool.toolName)
+  toolGroup.addTool(StackScrollTool.toolName)
+
+  toolGroup.setToolActive(WindowLevelTool.toolName, {
+    bindings: [{ mouseButton: MouseBindings.Primary }],
+  })
+  toolGroup.setToolActive(LengthTool.toolName, {
+    bindings: [
+      {
+        mouseButton: MouseBindings.Primary,
+        modifierKey: KeyboardBindings.Shift,
+      },
+    ],
+  })
+  toolGroup.setToolActive(PanTool.toolName, {
+    bindings: [{ mouseButton: MouseBindings.Auxiliary }],
+  })
+  toolGroup.setToolActive(ZoomTool.toolName, {
+    bindings: [{ mouseButton: MouseBindings.Secondary }],
+  })
+  toolGroup.setToolActive(StackScrollTool.toolName, {
+    bindings: [{ mouseButton: MouseBindings.Wheel }],
+  })
+
+  toolGroup.addViewport(viewportId, renderingEngineId)
+}

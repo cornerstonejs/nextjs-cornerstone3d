@@ -1,11 +1,14 @@
-"use client"
-
-import dynamic from "next/dynamic"
-
-// Cornerstone3D uses browser APIs as soon as it is imported, so the viewer is
-// kept out of the server render. `ssr: false` needs a client component.
-const Viewer = dynamic(() => import("./Viewer"), { ssr: false })
+import Viewer from "./Viewer"
 
 export default function Page() {
-  return <Viewer />
+  return (
+    <>
+      <h1 className="text-xl font-semibold">Sagittal plane of a CT</h1>
+      <p>
+        Wheel: scroll. Left drag: window level. Shift and left drag: length.
+        Middle drag: pan. Right drag: zoom.
+      </p>
+      <Viewer />
+    </>
+  )
 }

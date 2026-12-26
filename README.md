@@ -3,11 +3,11 @@
 A small [Next.js](https://nextjs.org) project (App Router, TypeScript, Tailwind CSS) that shows medical images with
 [Cornerstone3D](https://github.com/cornerstonejs/cornerstone3D).
 
-| Package       | Version |
-| ------------- | ------- |
-| Next.js       | 16      |
-| React         | 19      |
-| Cornerstone3D | 2.19    |
+| Package       | Version       |
+| ------------- | ------------- |
+| Next.js       | 16            |
+| React         | 19            |
+| Cornerstone3D | 6.0.0-beta.38 |
 
 ## Getting started
 
@@ -20,9 +20,9 @@ npm run dev
 
 Open <http://localhost:3000>. There are two pages:
 
-1. `/` shows a CT volume in a sagittal viewport.
-2. `/polyseg` shows the CT in an axial and a sagittal viewport. Paint with the left mouse button, then press
-   **Convert to 3D** to turn the labelmap into a surface.
+1. `/` shows a CT in the sagittal plane, with tools for scrolling, window level, pan, zoom and length.
+2. `/polyseg` shows the CT in two planes. Paint in one of them, then press **Convert to 3D**. PolySeg turns the
+   labelmap into a surface, and updates it after each stroke.
 
 ## Scripts
 
@@ -34,16 +34,31 @@ Open <http://localhost:3000>. There are two pages:
 | `npm run lint`      | ESLint                      |
 | `npm run typecheck` | TypeScript                  |
 
+## Where to look
+
+| File                                    | What it shows                                                        |
+| --------------------------------------- | -------------------------------------------------------------------- |
+| `app/Viewer.tsx`                        | A viewport from start to clean-up: load, tools, resize, errors       |
+| `app/polyseg/Viewer.tsx`                | Three viewports, a labelmap, a brush and a surface                   |
+| `lib/initCornerstone.ts`                | Sets up Cornerstone3D once, also when React mounts a component twice |
+| `lib/createImageIdsAndCacheMetaData.ts` | Reads the metadata of a series from a DICOMweb server                |
+| `next.config.mjs`                       | The optional base path and Tailwind CSS rule for Turbopack           |
+
 ## What is special for Next.js
 
-- **No server rendering for the viewers.** Cornerstone3D uses browser APIs as soon as it is imported. Each `page.tsx`
-  loads its `Viewer.tsx` with `next/dynamic` and `ssr: false`.
-- **Turbopack settings.** Two entries in `next.config.mjs`, one for the image decoders and one for the WebAssembly file
-  of PolySeg. The comments there say why.
+- **The viewers are client components.** All work with Cornerstone3D happens in an effect, so it runs in the browser
+  only. Next.js still imports the package when it renders a page on the server, which Cornerstone3D 6 allows. If you
+  render pages at request time and want to keep it out of your server, load the viewer with
+  [`next/dynamic` and `ssr: false`](https://nextjs.org/docs/app/guides/lazy-loading#skipping-ssr).
+- **Turbopack** finds the workers and WebAssembly files for the image loader and PolySeg automatically.
+- **Sub path.** To serve the application under `/viewer`, set `BASE_PATH` for the build and for the server:
 
-## Lib
+  ```bash
+  BASE_PATH=/viewer npm run build
+  BASE_PATH=/viewer npm start
+  ```
 
-The `lib` folder reads the metadata of a series from a DICOMweb server and registers it with Cornerstone3D.
+## Learn more
 
-Note that building an entire viewer is often much more complicated. You might want to explore the
-[OHIF project](https://github.com/OHIF/Viewers/) for a comprehensive solution.
+- [Documentation of Cornerstone3D](https://www.cornerstonejs.org)
+- [OHIF](https://github.com/OHIF/Viewers), a complete viewer that is built on Cornerstone3D
