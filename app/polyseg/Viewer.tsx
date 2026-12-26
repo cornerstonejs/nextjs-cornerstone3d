@@ -8,9 +8,9 @@ import {
   CONSTANTS,
   type Types,
   volumeLoader,
-  setVolumesForViewports,
   utilities,
-} from "@cornerstonejs/core"
+  displaySetRegistry,
+} from "@cornerstonejs/core";
 import { init as csRenderInit } from "@cornerstonejs/core"
 import {
   init as csToolsInit,
@@ -97,7 +97,7 @@ function App() {
       const viewportInputArray = [
         {
           viewportId: viewportId1,
-          type: ViewportType.ORTHOGRAPHIC,
+          type: ViewportType.PLANAR,
           element: elementRef1.current,
           defaultOptions: {
             orientation: Enums.OrientationAxis.AXIAL,
@@ -105,7 +105,7 @@ function App() {
         },
         {
           viewportId: viewportId2,
-          type: ViewportType.ORTHOGRAPHIC,
+          type: ViewportType.PLANAR,
           element: elementRef2.current,
           defaultOptions: {
             orientation: Enums.OrientationAxis.SAGITTAL,
@@ -131,11 +131,35 @@ function App() {
       await volume.load()
 
       // Set volumes on the viewports
-      await setVolumesForViewports(
-        renderingEngine,
-        [{ volumeId }],
-        [viewportId1, viewportId2, viewportId3]
-      )
+      const viewports = [viewportId1, viewportId2, viewportId3].map((viewportId) => {
+        const viewport = renderingEngine.getViewport(viewportId);
+
+        if (!viewport) {
+          throw new Error(`Viewport with Id ${viewportId} does not exist`);
+        }
+
+        if (
+          viewport.type !== Enums.ViewportType.PLANAR &&
+          viewport.type !== Enums.ViewportType.VOLUME_3D
+        ) {
+          throw new Error(
+            'setVolumesForViewports only supports viewports that implement setVolumes'
+          );
+        }
+
+        return viewport;
+      });
+
+      displaySetRegistry.add(volumeId, {
+        imageIds,
+        volumeId,
+      });
+
+      await Promise.all(
+        viewports.map((viewport) =>
+          viewport.setDisplaySets({ displaySetId: volumeId })
+        )
+      );
 
       // set the anatomy at first invisible
       const volumeActor = renderingEngine

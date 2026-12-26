@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from "react"
 import createImageIdsAndCacheMetaData from "../lib/createImageIdsAndCacheMetaData"
+import type { PlanarViewport } from '@cornerstonejs/core';
 import {
   RenderingEngine,
   Enums,
@@ -44,7 +45,7 @@ function App() {
 
       const viewportInput = {
         viewportId,
-        type: Enums.ViewportType.ORTHOGRAPHIC,
+        type: Enums.ViewportType.PLANAR,
         element: elementRef.current,
         defaultOptions: {
           orientation: Enums.OrientationAxis.SAGITTAL,
@@ -54,9 +55,9 @@ function App() {
       renderingEngine.enableElement(viewportInput)
 
       // Get the stack viewport that was created
-      const viewport = renderingEngine.getViewport(
+      const viewport = renderingEngine.getViewport<PlanarViewport>(
         viewportId
-      ) as Types.IVolumeViewport
+      )
 
       // Define a volume in memory
       const volumeId = "streamingImageVolume"
