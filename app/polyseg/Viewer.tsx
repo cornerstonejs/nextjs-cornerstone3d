@@ -1,212 +1,161 @@
 "use client"
 
-import { useEffect, useRef } from "react"
-import createImageIdsAndCacheMetaData from "../../lib/createImageIdsAndCacheMetaData"
+import { useEffect, useRef, useState } from "react"
 import {
   RenderingEngine,
   Enums,
   CONSTANTS,
-  type Types,
+  cache,
+  type PlanarViewport,
+  type VolumeViewport3D,
   volumeLoader,
-  setVolumesForViewports,
-  utilities,
 } from "@cornerstonejs/core"
-import { init as csRenderInit } from "@cornerstonejs/core"
 import {
   init as csToolsInit,
   addTool,
   BrushTool,
   ToolGroupManager,
   segmentation,
+  unload,
   Enums as csToolsEnums,
 } from "@cornerstonejs/tools"
-import { init as dicomImageLoaderInit } from "@cornerstonejs/dicom-image-loader"
+import * as polySeg from "@cornerstonejs/polymorphic-segmentation"
+import loadCT, { ctDisplayArea } from "../../lib/loadCT"
 
 const { ViewportType } = Enums
 const { MouseBindings } = csToolsEnums
 
 const toolGroupId = "ToolGroup_MPR"
-const toolGroupId2 = "ToolGroup_3D"
-let toolGroup1, toolGroup2
-let renderingEngine
-// Create the viewports
-const viewportId1 = "CT_AXIAL"
-const viewportId2 = "CT_SAGITTAL"
-const viewportId3 = "CT_3D"
+const axialId = "CT_AXIAL"
+const sagittalId = "CT_SAGITTAL"
+const surfaceId = "CT_3D"
 const segmentationId = "Segmentation_1"
-const volumeId = "Volume_1"
-
 
 function App() {
-  const elementRef1 = useRef<HTMLDivElement>(null)
-  const elementRef2 = useRef<HTMLDivElement>(null)
-  const elementRef3 = useRef<HTMLDivElement>(null)
-  const running = useRef(false)
+  const axialRef = useRef<HTMLDivElement>(null)
+  const sagittalRef = useRef<HTMLDivElement>(null)
+  const surfaceRef = useRef<HTMLDivElement>(null)
+  const [surfaceViewport, setSurfaceViewport] =
+    useState<VolumeViewport3D | null>(null)
+  const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
+    let disposed = false
+    let renderingEngine: RenderingEngine
+
     const setup = async () => {
-      if (running.current) {
-        return
-      }
-      running.current = true
+      const displaySetId = await loadCT()
+      if (disposed) return
 
-      await csRenderInit()
-      await csToolsInit()
-      dicomImageLoaderInit({ maxWebWorkers: 1 })
-      // Add tools to Cornerstone3D
-      addTool(BrushTool)
-
-      // Define tool groups to add the segmentation display tool to
-      toolGroup1 = ToolGroupManager.createToolGroup(toolGroupId)
-      toolGroup2 = ToolGroupManager.createToolGroup(toolGroupId2)
-
-      // Segmentation Tools
-      toolGroup1.addToolInstance("SphereBrush", BrushTool.toolName, {
-        activeStrategy: "FILL_INSIDE_SPHERE",
-      })
-      toolGroup1.addToolInstance("EraserBrush", BrushTool.toolName, {
-        activeStrategy: "ERASE_INSIDE_SPHERE",
-      })
-
-      toolGroup1.setToolActive("SphereBrush", {
-        bindings: [
-          {
-            mouseButton: MouseBindings.Primary, // Middle Click
-          },
-        ],
-      })
-
-      // Get Cornerstone imageIds for the source data and fetch metadata into RAM
-      const imageIds = await createImageIdsAndCacheMetaData({
-        StudyInstanceUID:
-          "1.3.6.1.4.1.14519.5.2.1.7009.2403.334240657131972136850343327463",
-        SeriesInstanceUID:
-          "1.3.6.1.4.1.14519.5.2.1.7009.2403.226151125820845824875394858561",
-        wadoRsRoot: "https://d14fa38qiwhyfd.cloudfront.net/dicomweb",
-      })
-
-      // Define a volume in memory
-      const volume = await volumeLoader.createAndCacheVolume(volumeId, {
-        imageIds,
-      })
-
-      // Instantiate a rendering engine
-      const renderingEngineId = "myRenderingEngine"
-      renderingEngine = new RenderingEngine(renderingEngineId)
-
-      const viewportInputArray = [
+      csToolsInit({ addons: { polySeg } })
+      renderingEngine = new RenderingEngine("myRenderingEngine")
+      renderingEngine.setViewports([
         {
-          viewportId: viewportId1,
-          type: ViewportType.ORTHOGRAPHIC,
-          element: elementRef1.current,
+          viewportId: axialId,
+          type: ViewportType.PLANAR,
+          element: axialRef.current,
           defaultOptions: {
             orientation: Enums.OrientationAxis.AXIAL,
+            displayArea: ctDisplayArea,
           },
         },
         {
-          viewportId: viewportId2,
-          type: ViewportType.ORTHOGRAPHIC,
-          element: elementRef2.current,
+          viewportId: sagittalId,
+          type: ViewportType.PLANAR,
+          element: sagittalRef.current,
           defaultOptions: {
             orientation: Enums.OrientationAxis.SAGITTAL,
+            displayArea: ctDisplayArea,
           },
         },
         {
-          viewportId: viewportId3,
+          viewportId: surfaceId,
           type: ViewportType.VOLUME_3D,
-          element: elementRef3.current,
+          element: surfaceRef.current,
           defaultOptions: {
             background: CONSTANTS.BACKGROUND_COLORS.slicer3D,
           },
         },
-      ]
+      ])
 
-      renderingEngine.setViewports(viewportInputArray)
+      const axial = renderingEngine.getViewport<PlanarViewport>(axialId)
+      const sagittal = renderingEngine.getViewport<PlanarViewport>(sagittalId)
+      const surface = renderingEngine.getViewport<VolumeViewport3D>(surfaceId)
 
-      toolGroup1.addViewport(viewportId1, renderingEngineId)
-      toolGroup1.addViewport(viewportId2, renderingEngineId)
-      toolGroup2.addViewport(viewportId3, renderingEngineId)
+      // Leave the 3D pane empty so its camera fits the first surface.
+      await Promise.all([
+        axial.setDisplaySets({ displaySetId }),
+        sagittal.setDisplaySets({ displaySetId }),
+      ])
+      if (disposed) return
 
-      // Set the volume to load
-      await volume.load()
-
-      // Set volumes on the viewports
-      await setVolumesForViewports(
-        renderingEngine,
-        [{ volumeId }],
-        [viewportId1, viewportId2, viewportId3]
-      )
-
-      // set the anatomy at first invisible
-      const volumeActor = renderingEngine
-        .getViewport(viewportId3)
-        .getDefaultActor().actor as Types.VolumeActor
-      utilities.applyPreset(
-        volumeActor,
-        CONSTANTS.VIEWPORT_PRESETS.find((preset) => preset.name === "CT-Bone")
-      )
-      volumeActor.setVisibility(false)
-
-      // Add some segmentations based on the source data volume
-      // Create a segmentation of the same resolution as the source data
-      await volumeLoader.createAndCacheDerivedLabelmapVolume(volumeId, {
+      // The two planar viewports display and edit the same labelmap.
+      const volumeId = axial.getVolumeId()
+      if (!volumeId) throw new Error("The CT volume is unavailable")
+      volumeLoader.createAndCacheDerivedLabelmapVolume(volumeId, {
         volumeId: segmentationId,
       })
-
-      // Add the segmentations to state
-      await segmentation.addSegmentations([
+      const added = segmentation.addSegmentations([
         {
           segmentationId,
           representation: {
-            // The type of segmentation
             type: csToolsEnums.SegmentationRepresentations.Labelmap,
-            // The actual segmentation data, in the case of labelmap this is a
-            // reference to the source volume of the segmentation.
-            data: {
-              volumeId: segmentationId,
-            },
+            data: { volumeId: segmentationId },
           },
         },
       ])
+      if (!added) throw new Error("Unable to register the labelmap")
 
-      // Add the segmentation representation to the viewports
-      const segmentationRepresentation = {
-        segmentationId,
-        type: csToolsEnums.SegmentationRepresentations.Labelmap,
-      }
-
-      await segmentation.addLabelmapRepresentationToViewportMap({
-        [viewportId1]: [segmentationRepresentation],
-        [viewportId2]: [segmentationRepresentation],
+      addTool(BrushTool)
+      const toolGroup = ToolGroupManager.createToolGroup(toolGroupId)
+      toolGroup.addToolInstance("SphereBrush", BrushTool.toolName, {
+        activeStrategy: "FILL_INSIDE_SPHERE",
       })
-
-      // Render the image
-      renderingEngine.render()
+      toolGroup.addToolInstance("EraserBrush", BrushTool.toolName, {
+        activeStrategy: "ERASE_INSIDE_SPHERE",
+      })
+      toolGroup.addViewport(axialId, renderingEngine.id)
+      toolGroup.addViewport(sagittalId, renderingEngine.id)
+      toolGroup.setToolActive("SphereBrush", {
+        bindings: [{ mouseButton: MouseBindings.Primary }],
+      })
+      setSurfaceViewport(surface)
     }
 
-    setup()
+    setup().catch((error) => {
+      if (!disposed) setError(error.message)
+    })
 
-    // Create a stack viewport
-  }, [elementRef1, elementRef2, elementRef3, running])
+    return () => {
+      disposed = true
+      if (!renderingEngine) return
+      ToolGroupManager.destroyToolGroup(toolGroupId)
+      renderingEngine.destroy()
+      unload({ segmentationId })
+      if (cache.getVolume(segmentationId)) {
+        cache.removeVolumeLoadObject(segmentationId)
+      }
+    }
+  }, [])
+
+  if (error) return <p role="alert">{error}</p>
 
   return (
     <div>
       <button
+        disabled={!surfaceViewport}
         onClick={() => {
-          // add the 3d representation to the 3d toolgroup
-          segmentation.addSegmentationRepresentations(viewportId3, [
-            {
-              segmentationId,
-              type: csToolsEnums.SegmentationRepresentations.Surface,
-            },
-          ])
+          segmentation
+            .get(segmentationId)
+            .display.forViewport(surfaceViewport)
+            .setRepresentation("Surface")
         }}
       >
         Convert to 3D
       </button>
       <div className="flex flex-row">
         <div
-          ref={elementRef1}
+          ref={axialRef}
           style={{
             width: "512px",
             height: "512px",
@@ -214,7 +163,7 @@ function App() {
           }}
         ></div>
         <div
-          ref={elementRef2}
+          ref={sagittalRef}
           style={{
             width: "512px",
             height: "512px",
@@ -222,7 +171,7 @@ function App() {
           }}
         ></div>
         <div
-          ref={elementRef3}
+          ref={surfaceRef}
           style={{
             width: "512px",
             height: "512px",
